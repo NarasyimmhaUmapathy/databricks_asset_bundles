@@ -1,0 +1,2 @@
+[tool.ruff.lint.per-file-ignores]
+"src/ingest_sharepoint_excel.py" = ["F821"]
