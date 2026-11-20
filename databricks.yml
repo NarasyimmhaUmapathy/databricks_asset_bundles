@@ -1,0 +1,38 @@
+# Personal proof-of-concept bundle for the Fest Plan SharePoint ingestion.
+# Deploy from your PC:  databricks bundle deploy -t dev --profile scm-dev
+# Move into de-datafactory-scm once it works, then: databricks bundle destroy -t dev
+bundle:
+  name: fest_plan_poc
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: Target catalog
+    default: scm_dev
+  schema:
+    description: Target schema (bronze)
+    default: bronze_schema
+  run_as_sp:
+    description: Application ID of the service principal the job runs as (resolved by lookup per target)
+    default: ""
+  file_url:
+    description: Browser address-bar URL of Übersicht_Fest_Plan.xlsx (/:x:/r/.../Doc.aspx?sourcedoc=...)
+    default: "https://deutzworld.sharepoint.com/teams/Project00273/Freigegebene%20Dokumente/Analytics/01_Fix%20Order%20Rate/%C3%9Cbersicht_Fest_Plan.xlsx"
+  notification_email:
+    description: Who gets failure e-mails
+    default: k679160@deutz.com
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: https://adb-7405615345622407.7.azuredatabricks.net
+    variables:
+      run_as_sp:
+        lookup:
+          service_principal: appr-datafactory-dev-pipeline-sp
+    run_as:
+      service_principal_name: ${var.run_as_sp}

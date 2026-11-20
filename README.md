@@ -1,0 +1,51 @@
+# fest_plan_poc - personal bundle for the Fest Plan SharePoint ingestion
+
+Loads sheet `Dashboard` of `Übersicht_Fest_Plan.xlsx` (Teams site Project00273) into
+`scm_dev.bronze_schema.uebersicht_fest_plan`, hourly, as `appr-datafactory-dev-pipeline-sp`.
+Temporary: move into `de-datafactory-scm` once it works (see the `repo_changes_fest_plan` drafts).
+
+## Layout
+```
+fest_plan_bundle/
+  databricks.yml                   bundle name, variables, dev target (dev workspace, run_as SP)
+  resources/fest_plan_job.yml      hourly serverless job, one notebook task
+  src/ingest_sharepoint_excel.py   notebook (source format): change check -> download to volume -> load table
+```
+No wheel, no private package feed, no config.py/yaml.
+
+## Pre-commit checks
+This bundle has one Python Databricks notebook source file and YAML configuration, but no standalone SQL files or test suite. The hooks therefore check YAML, scan changed files for secrets, and run Ruff and Bandit on Python files in `src/`. Mypy is not enabled because `spark` and `dbutils` are supplied by the Databricks runtime, not declared in this local project.
+
+After installing `pre-commit` in your local Python environment and initializing/cloning a Git repository, run from this folder:
+```
+pre-commit install
+pre-commit run --all-files
+```
+The YAML checks cover `databricks.yml` and the job definition in `resources/`.
+
+## Before the first deploy
+1. Copy this folder to your PC (outside the de-datafactory-scm clone), e.g.
+   `databricks workspace export-dir /Users/k679160@deutz.com/fest_plan_bundle C:\dev\fest_plan_bundle --profile <this-workspace-profile>`
+   (or download the 4 files). Optionally `git init` it.
+2. Set `file_url` in `databricks.yml`: open the file in Excel for the web and copy the address bar URL
+   (`https://deutzworld.sharepoint.com/:x:/r/teams/Project00273/_layouts/15/Doc.aspx?sourcedoc=...&file=...xlsx...`).
+3. Tell the dev team you are deploying a personal bundle that runs as their dev SP.
+
+## Deploy and test
+```
+cd C:\dev\fest_plan_bundle
+databricks bundle validate -t dev --profile scm-dev
+databricks bundle deploy   -t dev --profile scm-dev
+databricks bundle run      -t dev fest_plan_ingest --profile scm-dev
+```
+* If deploy fails on `run_as`: you need *Service principal: User* on `appr-datafactory-dev-pipeline-sp`.
+* Job name in the dev workspace: `[dev k679160] [fest_plan] SharePoint Excel ingest`; trigger is paused in dev mode.
+* Second run without a file change should end with `UNCHANGED`. Force a reload with job parameter `force_reload=true`.
+
+## Expected result (file as of 18.11.2026)
+`scm_dev.bronze_schema.uebersicht_fest_plan`: 504 rows, columns Month, Order_Type, Region, Motoren + `_source_file`,
+`_source_modified`, `_ingested_at`; Motoren per Order_Type: Fixed Orders 148,088 / Forecast 124,967 / PREL-Orders 2,830.
+
+## Moving to the dev team's bundle
+1. Implement via `sharepoint_ingest.py` + `sharepoint_load` (drafts in `/Users/k679160@deutz.com/sharepoint_ingest/repo_changes_fest_plan`), same target table.
+2. After their deploy works: `databricks bundle destroy -t dev --profile scm-dev` here, so only one job writes the table.

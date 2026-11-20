@@ -1,0 +1,58 @@
+resources:
+  jobs:
+    fest_plan_ingest:
+      name: "[fest_plan] SharePoint Excel ingest"
+      max_concurrent_runs: 1
+      # Hourly; the notebook exits early when the file is unchanged.
+      # In development mode the bundle deploys this trigger PAUSED - unpause in the UI to test the schedule.
+      trigger:
+        pause_status: UNPAUSED
+        periodic:
+          interval: 1
+          unit: HOURS
+      email_notifications:
+        on_failure:
+          - ${var.notification_email}
+      tags:
+        project: fest_plan
+        layer: bronze
+
+      # Job parameters are pushed down to the notebook widgets of the same name
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+        - name: schema
+          default: ${var.schema}
+        - name: landing_volume
+          default: scm
+        - name: connection
+          default: scm_sharepoint
+        - name: file_url
+          default: ${var.file_url}
+        - name: data_address
+          default: "Dashboard!A1:D100000"
+        - name: header_rows
+          default: "1"
+        - name: target_table
+          default: uebersicht_fest_plan
+        - name: force_reload
+          default: "false"
+
+      tasks:
+        - task_key: ingest_excel
+          environment_key: default
+          timeout_seconds: 1800
+          max_retries: 1
+          min_retry_interval_millis: 60000
+          notebook_task:
+            notebook_path: ../src/ingest_sharepoint_excel.py
+
+      # Serverless; environment version 4 = runtime with SharePoint connector + Excel reader support
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+
+      permissions:
+        - group_name: datafactory-dev-team
+          level: CAN_MANAGE
