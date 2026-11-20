@@ -15,9 +15,15 @@ import re
 import time
 import unicodedata
 from datetime import date
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from pyspark.sql import functions as F
+
+if TYPE_CHECKING:
+    dbutils: Any
+    spark: Any
+
 
 dbutils.widgets.text("catalog", "scm_dev")
 dbutils.widgets.text("schema", "bronze_schema")
@@ -151,7 +157,7 @@ dbutils.jobs.taskValues.set(key="landing_file", value=landing_file)
 # COMMAND ----------
 
 
-def clean_header(name):
+def clean_header(name: object) -> str:
     """Normalize a column header for Delta."""
     if not name:
         return "col"
@@ -166,7 +172,7 @@ def clean_header(name):
     return name or "col"
 
 
-def unique_headers(columns):
+def unique_headers(columns: list[str]) -> list[str]:
     """Clean headers and suffix duplicates (_2, _3, ...)."""
     seen, result = set(), []
     for c in columns:

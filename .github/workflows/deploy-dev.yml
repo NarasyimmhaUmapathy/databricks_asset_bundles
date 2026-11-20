@@ -1,0 +1,49 @@
+name: Validate and deploy dev bundle
+
+on:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  quality-and-deploy:
+    runs-on: ubuntu-latest
+    environment: dev
+    env:
+      DATABRICKS_AUTH_TYPE: github-oidc
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install lint and type-check tools
+        run: python -m pip install ruff==0.15.9 mypy==1.20.0
+
+      - name: Lint Python
+        run: ruff check src/
+
+      - name: Check Python formatting
+        run: ruff format --check src/
+
+      - name: Type-check Python
+        run: mypy --ignore-missing-imports --check-untyped-defs src/ingest_sharepoint_excel.py
+
+      - name: Set up Databricks CLI
+        uses: databricks/setup-cli@main
+
+      - name: Validate bundle
+        run: databricks bundle validate -t dev
+
+      - name: Deploy bundle to dev
+        run: databricks bundle deploy -t dev

@@ -14,7 +14,7 @@ fest_plan_bundle/
 No wheel, no private package feed, no config.py/yaml.
 
 ## Pre-commit checks
-This bundle has one Python Databricks notebook source file and YAML configuration, but no standalone SQL files or test suite. The hooks therefore check YAML, scan changed files for secrets, and run Ruff and Bandit on Python files in `src/`. Mypy is not enabled because `spark` and `dbutils` are supplied by the Databricks runtime, not declared in this local project.
+This bundle has one Python Databricks notebook source file and YAML configuration, but no standalone SQL files or test suite. The hooks therefore check YAML, scan changed files for secrets, and run Ruff and Bandit on Python files in `src/`. Mypy runs in CI; the notebook declares the runtime-provided `spark` and `dbutils` names for static checking.
 
 After installing `pre-commit` in your local Python environment and initializing/cloning a Git repository, run from this folder:
 ```
@@ -22,6 +22,11 @@ pre-commit install
 pre-commit run --all-files
 ```
 The YAML checks cover `databricks.yml` and the job definition in `resources/`.
+
+## CI/CD
+`.github/workflows/deploy-dev.yml` runs on pushes to `main`. It runs Ruff lint and format checks, then Mypy, then validates and deploys the bundle to the `dev` target. Each step runs only if the previous step succeeds.
+
+The workflow uses GitHub OIDC for Databricks authentication. Before deployment, a Databricks administrator must configure workload identity federation for this GitHub repository and grant its service principal permission to deploy the bundle and use the `run_as` service principal. In the GitHub `dev` environment, define the variables `DATABRICKS_HOST` and `DATABRICKS_CLIENT_ID` for the CI deployer service principal. Do not put credentials in the repository. If your organization has not enabled GitHub OIDC, ask your administrator which approved CI authentication method to use.
 
 ## Before the first deploy
 1. Copy this folder to your PC (outside the de-datafactory-scm clone), e.g.
