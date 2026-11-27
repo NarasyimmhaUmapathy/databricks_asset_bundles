@@ -3,13 +3,12 @@ resources:
     fest_plan_ingest:
       name: "[fest_plan] SharePoint Excel ingest"
       max_concurrent_runs: 1
-      # Hourly; the notebook exits early when the file is unchanged.
-      # In development mode the bundle deploys this trigger PAUSED - unpause in the UI to test the schedule.
-      trigger:
+      # Every six hours on weekdays; the notebook exits early when the file is unchanged.
+      # In development mode the bundle deploys this schedule PAUSED - unpause in the UI to test it.
+      schedule:
         pause_status: UNPAUSED
-        periodic:
-          interval: 1
-          unit: HOURS
+        quartz_cron_expression: "0 0 */6 ? * MON-FRI"
+        timezone_id: "Europe/Berlin"
       email_notifications:
         on_failure:
           - ${var.notification_email}
