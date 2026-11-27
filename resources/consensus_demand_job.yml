@@ -1,0 +1,51 @@
+resources:
+  jobs:
+    consensus_demand_ingest:
+      name: "[fest_plan] Monthly Consensus Demand ingest"
+      max_concurrent_runs: 1
+      schedule:
+        pause_status: UNPAUSED
+        quartz_cron_expression: "0 0 9 ? * MON"
+        timezone_id: "Europe/Berlin"
+      tags:
+        project: consensus_demand
+        layer: bronze
+        purpose: local_test
+
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+        - name: schema
+          default: ${var.schema}
+        - name: landing_volume
+          default: scm
+        - name: connection
+          default: scm_sharepoint
+        - name: folder_url
+          default: "https://deutzworld.sharepoint.com/teams/Project00273/Freigegebene%20Dokumente/Analytics/02_Consensus%20demand/Dashboard%20CD/"
+        - name: data_address
+          default: "Details!A1:AR100000"
+        - name: header_rows
+          default: "1"
+        - name: target_table
+          default: monthly_consensus_demand_test
+
+      tasks:
+        - task_key: ingest_monthly_workbooks
+          environment_key: default
+          timeout_seconds: 3600
+          max_retries: 1
+          min_retry_interval_millis: 60000
+          notebook_task:
+            notebook_path: ../src/ingest_consensus_demand_folder.py
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - "pandera[pyspark]==0.36.0"
+
+      permissions:
+        - group_name: datafactory-dev-team
+          level: CAN_MANAGE
