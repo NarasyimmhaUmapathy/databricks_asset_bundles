@@ -195,6 +195,19 @@ if data_address:
     reader = reader.option("dataAddress", data_address)
 
 df = reader.load(landing_file)
+if target_table == "scm_inbound_audit_plan_test":
+    source_columns = df.columns
+    if len(source_columns) < 69:
+        raise ValueError(
+            f"Expected columns A:BQ (69 columns) in {file_name}, "
+            f"found {len(source_columns)}"
+        )
+    selected_indexes = [0, 1, 7, 8, 9, *range(11, 69)]
+    temporary_columns = [f"_source_col_{i}" for i in range(len(source_columns))]
+    df = df.toDF(*temporary_columns).select(
+        *[temporary_columns[i] for i in selected_indexes]
+    )
+    df = df.toDF(*[source_columns[i] for i in selected_indexes])
 df = df.toDF(*unique_headers(df.columns)).na.drop(how="all")
 df = (
     df.withColumn("_source_file", F.lit(file_name))
@@ -206,9 +219,12 @@ df.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(full_ta
 
 loaded = spark.table(full_table)
 row_count = loaded.count()
-print(
-    f"Loaded {row_count} rows, {len(loaded.columns) - 3} data columns into {full_table}"
-)
+data_column_count = len(loaded.columns) - 3
+print(f"Loaded {row_count} rows, {data_column_count} data columns into {full_table}")
+if target_table == "scm_inbound_audit_plan_test" and data_column_count != 63:
+    raise RuntimeError(
+        f"Expected 63 data columns for {target_table}, found {data_column_count}"
+    )
 if row_count == 0:
     raise RuntimeError(
         f"{full_table} is empty after load - check data_address / header_rows"
