@@ -18,6 +18,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+from excel_column_selection import parse_excel_column_selection
 from pyspark.sql import functions as F
 
 if TYPE_CHECKING:
@@ -33,6 +34,8 @@ dbutils.widgets.text("file_url", "")
 dbutils.widgets.text("data_address", "")
 dbutils.widgets.text("header_rows", "1")
 dbutils.widgets.text("target_table", "")
+dbutils.widgets.text("source_columns", "")
+dbutils.widgets.text("expected_data_columns", "")
 dbutils.widgets.dropdown("force_reload", "false", ["false", "true"])
 
 
@@ -44,7 +47,16 @@ raw_url = dbutils.widgets.get("file_url").strip()
 data_address = dbutils.widgets.get("data_address").strip()
 header_rows = int(dbutils.widgets.get("header_rows").strip() or "1")
 target_table = dbutils.widgets.get("target_table").strip()
+source_columns_spec = dbutils.widgets.get("source_columns").strip()
+expected_data_columns_text = dbutils.widgets.get("expected_data_columns").strip()
 force_reload = dbutils.widgets.get("force_reload") == "true"
+if expected_data_columns_text and not re.fullmatch(
+    r"[1-9][0-9]*", expected_data_columns_text
+):
+    raise ValueError("expected_data_columns must be a positive integer when provided")
+expected_data_columns = (
+    int(expected_data_columns_text) if expected_data_columns_text else None
+)
 
 IDENT = r"[A-Za-z0-9_]+"
 for label, value in [
@@ -195,19 +207,16 @@ if data_address:
     reader = reader.option("dataAddress", data_address)
 
 df = reader.load(landing_file)
-if target_table == "scm_inbound_audit_plan_test":
-    source_columns = df.columns
-    if len(source_columns) < 69:
-        raise ValueError(
-            f"Expected columns A:BQ (69 columns) in {file_name}, "
-            f"found {len(source_columns)}"
-        )
-    selected_indexes = [0, 1, 7, 8, 9, *range(11, 69)]
-    temporary_columns = [f"_source_col_{i}" for i in range(len(source_columns))]
+selected_indexes = parse_excel_column_selection(
+    len(df.columns), source_columns_spec, expected_data_columns
+)
+if source_columns_spec:
+    source_headers = df.columns
+    temporary_columns = [f"_source_col_{i}" for i in range(len(source_headers))]
     df = df.toDF(*temporary_columns).select(
         *[temporary_columns[i] for i in selected_indexes]
     )
-    df = df.toDF(*[source_columns[i] for i in selected_indexes])
+    df = df.toDF(*[source_headers[i] for i in selected_indexes])
 df = df.toDF(*unique_headers(df.columns)).na.drop(how="all")
 df = (
     df.withColumn("_source_file", F.lit(file_name))
@@ -221,10 +230,6 @@ loaded = spark.table(full_table)
 row_count = loaded.count()
 data_column_count = len(loaded.columns) - 3
 print(f"Loaded {row_count} rows, {data_column_count} data columns into {full_table}")
-if target_table == "scm_inbound_audit_plan_test" and data_column_count != 63:
-    raise RuntimeError(
-        f"Expected 63 data columns for {target_table}, found {data_column_count}"
-    )
 if row_count == 0:
     raise RuntimeError(
         f"{full_table} is empty after load - check data_address / header_rows"

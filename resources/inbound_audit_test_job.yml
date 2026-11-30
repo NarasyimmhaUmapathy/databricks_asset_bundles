@@ -25,6 +25,10 @@ resources:
           default: "1"
         - name: target_table
           default: scm_inbound_audit_plan
+        - name: source_columns
+          default: "A,B,H,I,J,L:BQ"
+        - name: expected_data_columns
+          default: "63"
         - name: force_reload
           default: "true"
 

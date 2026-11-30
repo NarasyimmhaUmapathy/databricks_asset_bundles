@@ -47,6 +47,46 @@ databricks bundle run      -t dev fest_plan_ingest --profile scm-dev
 * Job name in the dev workspace: `[dev k679160] [fest_plan] SharePoint Excel ingest`; trigger is paused in dev mode.
 * Second run without a file change should end with `UNCHANGED`. Force a reload with job parameter `force_reload=true`.
 
+## SCM inbound audit workbook test
+The unscheduled `inbound_audit_test` job is part of this bundle and writes to
+`scm_dev.bronze_schema.scm_inbound_audit_plan`. It reads `Master!A1:BQ100000`,
+keeps source columns A, B, H, I, J, and L:BQ (63 data columns), and saves the full
+workbook in the landing volume before loading the Bronze table. It does not change
+the existing Fest Plan job's schedule, parameters, or target.
+
+After validating and deploying the dev bundle, run only the ad-hoc test job:
+```
+databricks bundle run -t dev inbound_audit_test --profile scm-dev
+```
+The raw workbook is retained under
+`landing_zone/daily/sharepoint/scm_inbound_audit_plan/`.
+
+## Monthly Consensus Demand folder ingest
+The `consensus_demand_ingest` job checks the Project00273 `Dashboard CD`
+SharePoint folder weekly, every Monday at 09:00 Europe/Berlin, and appends new
+monthly workbooks to
+`scm_dev.bronze_schema.monthly_consensus_demand_test`. It preserves the descriptor
+columns through `Szenario`, unpivots the forecast-month columns to `Monat_Jahr`
+(first day of month) and `Menge` (decimal), and retains zero and blank quantity
+cells. The original workbook files are copied to the landing volume.
+
+Workbooks are processed in filename month/year order. `_source_file` is used to
+skip files already loaded, so rerunning does not append a workbook twice. The
+Delta table does not guarantee row order; consumers should sort by `Monat_Jahr`
+(and, when comparing snapshots, `Szenario` or `_source_file`).
+The job pins Pandera in its serverless environment and validates the expected
+descriptor/output schema before each append. Local Pandera installation is only
+needed for tests executed outside Databricks.
+Only named descriptor and month columns are validated and included; trailing
+columns without headers are ignored.
+
+After review, validate and deploy only this job, then run it once:
+```
+databricks bundle validate -t dev --profile dev
+databricks bundle deploy -t dev --select consensus_demand_ingest --profile dev
+databricks bundle run -t dev consensus_demand_ingest --profile dev
+```
+
 ## Expected result (file as of 18.11.2026)
 `scm_dev.bronze_schema.uebersicht_fest_plan`: 504 rows, columns Month, Order_Type, Region, Motoren + `_source_file`,
 `_source_modified`, `_ingested_at`; Motoren per Order_Type: Fixed Orders 148,088 / Forecast 124,967 / PREL-Orders 2,830.

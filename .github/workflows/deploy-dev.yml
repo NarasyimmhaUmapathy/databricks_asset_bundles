@@ -31,13 +31,16 @@ jobs:
         run: python -m pip install ruff==0.15.9 mypy==1.20.0
 
       - name: Lint Python
-        run: ruff check src/
+        run: ruff check src/ tests/
 
       - name: Check Python formatting
-        run: ruff format --check src/
+        run: ruff format --check src/ tests/
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
 
       - name: Type-check Python
-        run: mypy --ignore-missing-imports --check-untyped-defs src/ingest_sharepoint_excel.py
+        run: mypy --ignore-missing-imports --check-untyped-defs src/ingest_sharepoint_excel.py src/excel_column_selection.py
 
       - name: Set up Databricks CLI
         uses: databricks/setup-cli@main
