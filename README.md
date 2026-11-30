@@ -1,20 +1,23 @@
 # fest_plan_poc - personal bundle for the Fest Plan SharePoint ingestion
 
 Loads sheet `Dashboard` of `Übersicht_Fest_Plan.xlsx` (Teams site Project00273) into
-`scm_dev.bronze_schema.uebersicht_fest_plan`, hourly, as `appr-datafactory-dev-pipeline-sp`.
+`scm_dev.bronze_schema.uebersicht_fest_plan`, then validates and writes the typed
+rows to `scm_dev.gold_schema.uebersicht_fest_plan`, as
+`appr-datafactory-dev-pipeline-sp`.
 Temporary: move into `de-datafactory-scm` once it works (see the `repo_changes_fest_plan` drafts).
 
 ## Layout
 ```
 fest_plan_bundle/
   databricks.yml                   bundle name, variables, dev target (dev workspace, run_as SP)
-  resources/fest_plan_job.yml      hourly serverless job, one notebook task
+  resources/fest_plan_job.yml      serverless job: Bronze ingestion -> Gold load
   src/ingest_sharepoint_excel.py   notebook (source format): change check -> download to volume -> load table
+  src/load_fest_plan_gold.py       notebook (source format): validate types -> overwrite Gold table
 ```
 No wheel, no private package feed, no config.py/yaml.
 
 ## Pre-commit checks
-This bundle has one Python Databricks notebook source file and YAML configuration, but no standalone SQL files or test suite. The hooks therefore check YAML, scan changed files for secrets, and run Ruff and Bandit on Python files in `src/`. Mypy runs in CI; the notebook declares the runtime-provided `spark` and `dbutils` names for static checking.
+The bundle has Python Databricks notebook source files, YAML configuration, and unit tests. The hooks check YAML, scan changed files for secrets, and run Ruff and Bandit on Python files in `src/`. Mypy runs in CI; notebooks declare the runtime-provided `spark` and `dbutils` names for static checking.
 
 After installing `pre-commit` in your local Python environment and initializing/cloning a Git repository, run from this folder:
 ```
@@ -88,8 +91,13 @@ databricks bundle run -t dev consensus_demand_ingest --profile dev
 ```
 
 ## Expected result (file as of 18.11.2026)
-`scm_dev.bronze_schema.uebersicht_fest_plan`: 504 rows, columns Month, Order_Type, Region, Motoren + `_source_file`,
-`_source_modified`, `_ingested_at`; Motoren per Order_Type: Fixed Orders 148,088 / Forecast 124,967 / PREL-Orders 2,830.
+The Bronze table contains 504 rows with columns Month, Order_Type, Region, Motoren,
+`_source_file`, `_source_modified`, and `_ingested_at`. The dependent Gold task
+preserves those rows and columns, parses Month values in MM.YYYY format as the
+first day of that month, casts Motoren to INT, and
+validates Order_Type against Fixed Orders, Forecast, and PREL-Orders before
+overwriting `scm_dev.gold_schema.uebersicht_fest_plan`. Motoren totals per
+Order_Type: Fixed Orders 148,088 / Forecast 124,967 / PREL-Orders 2,830.
 
 ## Moving to the dev team's bundle
 1. Implement via `sharepoint_ingest.py` + `sharepoint_load` (drafts in `/Users/k679160@deutz.com/sharepoint_ingest/repo_changes_fest_plan`), same target table.

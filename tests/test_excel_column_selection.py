@@ -1,6 +1,9 @@
 import unittest
 
-from src.excel_column_selection import parse_excel_column_selection
+from src.sharepoint_excel_helpers import (
+    parse_excel_column_selection,
+    parse_sharepoint_file_url,
+)
 
 
 class ParseExcelColumnSelectionTests(unittest.TestCase):
@@ -24,6 +27,52 @@ class ParseExcelColumnSelectionTests(unittest.TestCase):
     def test_rejects_wrong_expected_column_count(self):
         with self.assertRaisesRegex(ValueError, "Expected 3 selected columns, found 2"):
             parse_excel_column_selection(4, "A,B", 3)
+
+
+class ParseSharePointFileUrlTests(unittest.TestCase):
+    def test_doc_aspx_path_uses_query_filename_and_preserves_url(self):
+        url = (
+            "https://deutzworld.sharepoint.com/teams/Project00270/"
+            "_layouts/15/Doc.aspx?sourcedoc=id&file=Rev01%20SCM%20Inbound%20"
+            "Audit%20Plan%20%2B%20Performance%20Indicators.xlsx"
+        )
+
+        self.assertEqual(
+            parse_sharepoint_file_url(url),
+            ("Rev01 SCM Inbound Audit Plan + Performance Indicators.xlsx", url),
+        )
+
+    def test_address_bar_doc_link_still_uses_query_filename(self):
+        url = (
+            "https://deutzworld.sharepoint.com/:x:/r/teams/Project00273/"
+            "_layouts/15/Doc.aspx?sourcedoc=id&file=Fest%20Plan.xlsx"
+        )
+
+        self.assertEqual(
+            parse_sharepoint_file_url(url),
+            ("Fest Plan.xlsx", url),
+        )
+
+    def test_direct_excel_path_still_drops_query(self):
+        url = (
+            "https://deutzworld.sharepoint.com/teams/Project00273/"
+            "Shared%20Documents/Fest%20Plan.xlsx?web=1"
+        )
+
+        self.assertEqual(
+            parse_sharepoint_file_url(url),
+            (
+                "Fest Plan.xlsx",
+                "https://deutzworld.sharepoint.com/teams/Project00273/"
+                "Shared%20Documents/Fest%20Plan.xlsx",
+            ),
+        )
+
+    def test_teams_sharing_link_remains_rejected(self):
+        url = "https://deutzworld.sharepoint.com/:x:/t/Project00270/Doc.aspx"
+
+        with self.assertRaisesRegex(ValueError, "sharing link"):
+            parse_sharepoint_file_url(url)
 
 
 if __name__ == "__main__":

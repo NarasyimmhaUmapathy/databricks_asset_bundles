@@ -1,4 +1,42 @@
 import re
+from urllib.parse import parse_qs, unquote, urlparse
+
+
+EXCEL_EXTENSIONS = (".xlsx", ".xlsm", ".xls")
+
+
+def parse_sharepoint_file_url(raw_url: str) -> tuple[str, str]:
+    parsed = urlparse(raw_url)
+    if parsed.scheme != "https" or not parsed.netloc.endswith(".sharepoint.com"):
+        raise ValueError(
+            f"file_url must be an https://<tenant>.sharepoint.com/... URL, got {raw_url!r}"
+        )
+
+    query = parse_qs(parsed.query)
+    if re.match(r"^/:[a-z]:/r/", parsed.path) and parsed.path.endswith(
+        "/_layouts/15/Doc.aspx"
+    ):
+        file_name = (query.get("file") or [""])[0]
+        file_url = raw_url
+    elif re.match(r"^/:[a-z]:/", parsed.path):
+        raise ValueError(
+            "file_url is a Teams/SharePoint sharing link (/:x:/t/... or similar), "
+            "which the connector cannot read. Open the file in Excel for the web "
+            "and copy the browser address bar URL (/:x:/r/.../Doc.aspx?sourcedoc=...)."
+        )
+    elif parsed.path.lower().endswith("/_layouts/15/doc.aspx"):
+        file_name = (query.get("file") or [""])[0]
+        file_url = raw_url
+    else:
+        file_name = unquote(parsed.path.rsplit("/", 1)[-1])
+        file_url = f"https://{parsed.netloc}{parsed.path}"
+
+    if not file_name.lower().endswith(EXCEL_EXTENSIONS):
+        raise ValueError(
+            f"file_url must point to an Excel file (.xlsx/.xlsm/.xls), "
+            f"got file name {file_name!r}"
+        )
+    return file_name, file_url
 
 
 def parse_excel_column_selection(

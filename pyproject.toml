@@ -1,2 +1,3 @@
 [tool.ruff.lint.per-file-ignores]
 "src/ingest_sharepoint_excel.py" = ["F821"]
+"src/load_fest_plan_gold.py" = ["F821"]
