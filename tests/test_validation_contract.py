@@ -154,6 +154,21 @@ class ValidationContractTests(unittest.TestCase):
         )
         self.assertEqual(results[0].status, "error")
 
+    def test_engine_rejects_boolean_checked_count(self) -> None:
+        registry = ValidatorRegistry()
+        registry.register("boolean-count", lambda _df, _params: (True, 0, "invalid"))
+        results = ValidationEngine(registry).execute(
+            FakeFrame(),
+            make_contract([{
+                "id": "boolean-count",
+                "validator": "boolean-count",
+                "severity": "error",
+                "params": {},
+                "rationale": "booleans are not valid row counts",
+            }]),
+        )
+        self.assertEqual(results[0].status, "error")
+
 
 if __name__ == "__main__":
     unittest.main()
