@@ -44,7 +44,8 @@ def validate_contract(contract: dict[str, Any]) -> None:
         validator = rule.get("validator")
         if not isinstance(validator, str) or not validator.strip():
             raise ValueError(f"Rule {rule_id!r} requires a validator")
-        if rule.get("severity") not in VALID_SEVERITIES:
+        severity = rule.get("severity")
+        if not isinstance(severity, str) or severity not in VALID_SEVERITIES:
             raise ValueError(f"Rule {rule_id!r} has an invalid severity")
         params = rule.get("params", {})
         if not isinstance(params, dict):
@@ -77,7 +78,14 @@ class ValidationEngine:
                     isinstance(failed, bool)
                     or not isinstance(failed, int)
                     or failed < 0
-                    or (checked is not None and (not isinstance(checked, int) or checked < 0))
+                    or (
+                        checked is not None
+                        and (
+                            isinstance(checked, bool)
+                            or not isinstance(checked, int)
+                            or checked < 0
+                        )
+                    )
                 ):
                     raise ValueError("Validator returned invalid checked/failed counts")
                 if checked is not None and failed > checked:
