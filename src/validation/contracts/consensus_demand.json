@@ -1,0 +1,31 @@
+{
+  "contract_id": "monthly_consensus_demand_bronze",
+  "version": 1,
+  "dataset": "monthly_consensus_demand_test",
+  "description": "Initial technical validation contract based only on the current ingestion schema. Business thresholds and row-grain uniqueness are intentionally not assumed.",
+  "rules": [
+    {
+      "id": "required-output-columns",
+      "validator": "required_columns",
+      "severity": "critical",
+      "params": {
+        "columns": [
+          "Customer_Region", "Customer_Sub_Region", "Customer_Group", "Customer_ID",
+          "Location_ID", "Production_Line", "Product_Family", "Engine_Type", "EKZ",
+          "Product_ID", "Business_Unit", "BR_1", "BR_2", "Kennzahl", "Version",
+          "Szenario", "Monat_Jahr", "Menge", "_source_file", "_source_modified", "_ingested_at"
+        ]
+      },
+      "rationale": "These are the output columns defined by the current ingestion schema. Missing columns indicate an incompatible dataset shape."
+    },
+    {
+      "id": "required-ingestion-metadata",
+      "validator": "not_null",
+      "severity": "critical",
+      "params": {
+        "columns": ["Monat_Jahr", "_source_file", "_source_modified", "_ingested_at"]
+      },
+      "rationale": "The current ingestion schema declares the month and source/ingestion metadata as non-nullable."
+    }
+  ]
+}
