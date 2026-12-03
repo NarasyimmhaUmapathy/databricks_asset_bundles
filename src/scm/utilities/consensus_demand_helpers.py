@@ -523,14 +523,14 @@ def prepare_consensus_demand_gold(source: DataFrame, source_table: str) -> DataF
             "source_qty_null",
             F.col("source_qty").isNull() & ~F.col("is_filled_row"),
         )
-        .withColumn(
-            "consensus_demand_qty",
-            F.coalesce(F.col("source_qty"), F.lit(0).cast(T.DecimalType(38, 10))),
-        )
+        # Empty source cells and filled rows stay NULL: no entry is not zero.
+        .withColumn("consensus_demand_qty", F.col("source_qty"))
         .join(latest_attributes, on=lag_key, how="inner")
     )
 
-    w = Window.partitionBy(*(lag_key + ["delivery_month"])).orderBy("snapshot_month")
+    line_partition = lag_key + ["delivery_month"]
+    w = Window.partitionBy(*line_partition).orderBy("snapshot_month")
+    w_line = Window.partitionBy(*line_partition)
     max_lag = CONSENSUS_DEMAND_SCHEMA.max_lag_months
     gold = (
         lines.withColumn(
@@ -551,7 +551,8 @@ def prepare_consensus_demand_gold(source: DataFrame, source_table: str) -> DataF
         .withColumn(
             "delta_vs_previous_release",
             F.when(
-                F.col("previous_release_qty").isNotNull(),
+                F.col("consensus_demand_qty").isNotNull()
+                & F.col("previous_release_qty").isNotNull(),
                 F.col("consensus_demand_qty") - F.col("previous_release_qty"),
             ),
         )
@@ -571,6 +572,17 @@ def prepare_consensus_demand_gold(source: DataFrame, source_table: str) -> DataF
             "in_lag_window",
             F.col("horizon_months").between(0, max_lag),
         )
+        # Number of lags 0..max_lag with a forecast value for this line and
+        # delivery month (same value on every row of the line/delivery month).
+        .withColumn(
+            "lag_count",
+            F.count(
+                F.when(
+                    F.col("in_lag_window") & F.col("consensus_demand_qty").isNotNull(),
+                    1,
+                )
+            ).over(w_line),
+        )
         .select(
             "snapshot_month",
             "delivery_month",
@@ -583,6 +595,7 @@ def prepare_consensus_demand_gold(source: DataFrame, source_table: str) -> DataF
             "delta_pct",
             "horizon_months",
             "in_lag_window",
+            "lag_count",
             "is_filled_row",
             "source_qty_null",
             "negative_quantity",
@@ -596,21 +609,18 @@ def prepare_consensus_demand_gold(source: DataFrame, source_table: str) -> DataF
         )
     )
 
+    both_present = (
+        F.col("consensus_demand_qty").isNotNull()
+        & F.col("previous_release_qty").isNotNull()
+    )
     invalid_delta = (
         gold.filter(
-            (
-                F.col("previous_release_qty").isNull()
-                & (
-                    F.col("delta_vs_previous_release").isNotNull()
-                    | F.col("delta_pct").isNotNull()
-                )
-            )
-            | (
-                F.col("previous_release_qty").isNotNull()
-                & F.col("delta_vs_previous_release").isNull()
-            )
+            (~both_present & F.col("delta_vs_previous_release").isNotNull())
+            | (both_present & F.col("delta_vs_previous_release").isNull())
+            | (F.col("delta_vs_previous_release").isNull() & F.col("delta_pct").isNotNull())
             | ((F.col("previous_release_qty") == 0) & F.col("delta_pct").isNotNull())
-            | F.col("consensus_demand_qty").isNull()
+            | (F.col("is_filled_row") & F.col("consensus_demand_qty").isNotNull())
+            | ~F.col("lag_count").between(0, max_lag + 1)
         )
         .limit(1)
         .first()
