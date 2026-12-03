@@ -13,13 +13,19 @@ repos:
     hooks:
       - id: gitleaks
 
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.9
+  - repo: local
     hooks:
-      - id: ruff-check
+      - id: ruff-check-uvx
+        name: ruff check
+        entry: uvx --from ruff==0.15.9 ruff check --fix
+        language: system
+        types: [python]
         files: ^(src|tests)/.*\.py$
-        args: [--fix]
-      - id: ruff-format
+      - id: ruff-format-uvx
+        name: ruff format
+        entry: uvx --from ruff==0.15.9 ruff format
+        language: system
+        types: [python]
         files: ^(src|tests)/.*\.py$
 
   - repo: https://github.com/pycqa/bandit
