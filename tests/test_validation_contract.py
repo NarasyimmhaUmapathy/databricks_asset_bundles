@@ -25,7 +25,9 @@ class ValidationContractTests(unittest.TestCase):
 
     def test_required_columns_reports_missing_columns(self) -> None:
         validator = build_default_registry().get("required_columns")
-        checked, failed, message = validator(FakeFrame(), {"columns": ["id", "missing"]})
+        checked, failed, message = validator(
+            FakeFrame(), {"columns": ["id", "missing"]}
+        )
         self.assertEqual((checked, failed), (2, 1))
         self.assertIn("missing", message)
 
@@ -34,14 +36,33 @@ class ValidationContractTests(unittest.TestCase):
             "contract_id": "example",
             "version": 1,
             "dataset": "sample",
-            "rules": [{"id": "r1", "validator": "required_columns", "severity": "urgent", "params": {}, "rationale": "present"}],
+            "rules": [
+                {
+                    "id": "r1",
+                    "validator": "required_columns",
+                    "severity": "urgent",
+                    "params": {},
+                    "rationale": "present",
+                }
+            ],
         }
         with self.assertRaisesRegex(ValueError, "invalid severity"):
             validate_contract(contract)
 
     def test_contract_rejects_duplicate_rule_ids(self) -> None:
-        rule = {"id": "same", "validator": "required_columns", "severity": "error", "params": {}, "rationale": "technical schema check"}
-        contract = {"contract_id": "example", "version": 1, "dataset": "sample", "rules": [rule, rule]}
+        rule = {
+            "id": "same",
+            "validator": "required_columns",
+            "severity": "error",
+            "params": {},
+            "rationale": "technical schema check",
+        }
+        contract = {
+            "contract_id": "example",
+            "version": 1,
+            "dataset": "sample",
+            "rules": [rule, rule],
+        }
         with self.assertRaisesRegex(ValueError, "unique"):
             validate_contract(contract)
 
