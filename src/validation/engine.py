@@ -20,7 +20,10 @@ def load_contract(path: str | Path) -> dict[str, Any]:
 def validate_contract(contract: dict[str, Any]) -> None:
     if not isinstance(contract, dict):
         raise ValueError("Contract must be a JSON object")
-    if not isinstance(contract.get("contract_id"), str) or not contract["contract_id"].strip():
+    if (
+        not isinstance(contract.get("contract_id"), str)
+        or not contract["contract_id"].strip()
+    ):
         raise ValueError("Contract requires a non-empty contract_id")
     if not isinstance(contract.get("version"), int) or contract["version"] < 1:
         raise ValueError("Contract version must be a positive integer")
@@ -51,7 +54,9 @@ class ValidationEngine:
     def __init__(self, registry: ValidatorRegistry) -> None:
         self.registry = registry
 
-    def execute(self, dataframe: Any, contract: dict[str, Any]) -> list[ValidationResult]:
+    def execute(
+        self, dataframe: Any, contract: dict[str, Any]
+    ) -> list[ValidationResult]:
         validate_contract(contract)
         results = []
         for rule in contract["rules"]:

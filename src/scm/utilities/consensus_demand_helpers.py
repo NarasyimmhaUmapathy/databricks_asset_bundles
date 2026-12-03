@@ -487,7 +487,10 @@ def prepare_consensus_demand_gold(source: DataFrame, source_table: str) -> DataF
         )
         .select(
             *lag_key,
-            *[F.col(f"_latest.{column}").alias(f"current_{column}") for column in attribute_columns],
+            *[
+                F.col(f"_latest.{column}").alias(f"current_{column}")
+                for column in attribute_columns
+            ],
         )
     )
 
@@ -617,7 +620,10 @@ def prepare_consensus_demand_gold(source: DataFrame, source_table: str) -> DataF
         gold.filter(
             (~both_present & F.col("delta_vs_previous_release").isNotNull())
             | (both_present & F.col("delta_vs_previous_release").isNull())
-            | (F.col("delta_vs_previous_release").isNull() & F.col("delta_pct").isNotNull())
+            | (
+                F.col("delta_vs_previous_release").isNull()
+                & F.col("delta_pct").isNotNull()
+            )
             | ((F.col("previous_release_qty") == 0) & F.col("delta_pct").isNotNull())
             | (F.col("is_filled_row") & F.col("consensus_demand_qty").isNotNull())
             | ~F.col("lag_count").between(0, max_lag + 1)

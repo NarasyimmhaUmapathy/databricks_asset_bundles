@@ -41,7 +41,9 @@ class ConsensusDemandHelperTests(unittest.TestCase):
     def test_lag_key_is_a_subset_and_attributes_are_the_rest(self):
         lag_key = CONSENSUS_DEMAND_SCHEMA.lag_key
         attributes = CONSENSUS_DEMAND_SCHEMA.attribute_dimensions
-        self.assertTrue(set(lag_key) <= set(CONSENSUS_DEMAND_SCHEMA.business_dimensions))
+        self.assertTrue(
+            set(lag_key) <= set(CONSENSUS_DEMAND_SCHEMA.business_dimensions)
+        )
         self.assertEqual(
             set(lag_key) | set(attributes),
             set(CONSENSUS_DEMAND_SCHEMA.business_dimensions),
