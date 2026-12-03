@@ -7,7 +7,6 @@ from src.scm.utilities.consensus_demand_helpers import (
     duplicate_snapshot_months,
     is_authoritative_scenario,
     missing_snapshot_months,
-    months_between,
     source_month,
     source_version_changed,
 )
@@ -141,13 +140,17 @@ class ConsensusDemandHelperTests(unittest.TestCase):
             [],
         )
 
-    def test_calculates_month_horizon_across_year_boundary(self):
-        self.assertEqual(months_between(date(2027, 1, 1), date(2026, 11, 1)), 2)
-        self.assertEqual(months_between(date(2026, 9, 1), date(2026, 11, 1)), -2)
+    def test_finds_gaps_across_a_year_boundary(self):
+        self.assertEqual(
+            missing_snapshot_months(
+                [date(2025, 11, 1), date(2026, 1, 1), date(2026, 2, 1)]
+            ),
+            [date(2025, 12, 1)],
+        )
 
-    def test_rejects_non_month_aligned_dates(self):
-        with self.assertRaisesRegex(ValueError, "month-aligned"):
-            months_between(date(2027, 1, 2), date(2026, 11, 1))
+    def test_rejects_snapshot_months_not_on_the_first(self):
+        with self.assertRaisesRegex(ValueError, "first of each month"):
+            missing_snapshot_months([date(2025, 10, 2), date(2025, 11, 1)])
 
     def test_detects_new_and_corrected_source_versions(self):
         unchanged = datetime(2026, 11, 27, 11, 29, 36)

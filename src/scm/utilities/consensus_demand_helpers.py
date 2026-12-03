@@ -5,10 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from pyspark.sql import DataFrame
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -190,24 +187,12 @@ def missing_snapshot_months(snapshot_months: list[date]) -> list[date]:
     return missing
 
 
-def months_between(delivery_month: date, snapshot_month: date) -> int:
-    if delivery_month.day != 1 or snapshot_month.day != 1:
-        raise ValueError("Delivery and snapshot dates must be month-aligned")
-    return (delivery_month.year - snapshot_month.year) * 12 + (
-        delivery_month.month - snapshot_month.month
-    )
-
-
 def source_version_changed(
     source_modified: datetime, previous_source_modified: datetime | None
 ) -> bool:
     return (
         previous_source_modified is None or source_modified != previous_source_modified
     )
-
-
-def snapshot_month_map(source_files: list[str]) -> dict[str, date]:
-    return {file_name: source_month(file_name) for file_name in source_files}
 
 
 def duplicate_snapshot_months(

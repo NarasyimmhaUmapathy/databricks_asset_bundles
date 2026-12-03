@@ -1,0 +1,52 @@
+"""
+Gold column comments, keyed by bare relation name (catalog/schema come from job parameters).
+
+Kept identical to the entries in de-datafactory-scm src/scm/gold_scm/column_comments.py.
+"""
+
+COLUMN_COMMENTS: dict[str, dict[str, str]] = {
+    "monthly_consensus_demand": {
+        "snapshot_month": "First day of the monthly S&OP release month, taken from the source workbook file name.",
+        "delivery_month": "First day of the month the demand is planned for.",
+        "Customer_Region": "Customer region as stated in this release.",
+        "Customer_Sub_Region": "Customer sub-region as stated in this release.",
+        "Customer_Group": "Customer group as stated in this release.",
+        "Customer_ID": "Customer identifier; part of the forecast-line key used to compare releases.",
+        "Location_ID": "Location identifier; part of the forecast-line key used to compare releases.",
+        "Production_Line": "Production line; part of the forecast-line key used to compare releases.",
+        "Product_Family": "Product family as stated in this release.",
+        "Engine_Type": "Engine type as stated in this release.",
+        "EKZ": "Engine type code (EKZ) as stated in this release.",
+        "Product_ID": "Product (KLU) identifier; part of the forecast-line key used to compare releases. Joins klu_key in pbh_btg_report_time_structure.",
+        "Business_Unit": "Business unit as stated in this release.",
+        "BR_1": "Business reporting attribute BR_1 as stated in this release.",
+        "BR_2": "Business reporting attribute BR_2 as stated in this release.",
+        "current_Customer_Region": "Customer region of the forecast line in its latest release, for consistent grouping across releases.",
+        "current_Customer_Sub_Region": "Customer sub-region of the forecast line in its latest release.",
+        "current_Customer_Group": "Customer group of the forecast line in its latest release.",
+        "current_Product_Family": "Product family of the forecast line in its latest release.",
+        "current_Engine_Type": "Engine type of the forecast line in its latest release.",
+        "current_EKZ": "Engine type code (EKZ) of the forecast line in its latest release.",
+        "current_Business_Unit": "Business unit of the forecast line in its latest release.",
+        "current_BR_1": "BR_1 of the forecast line in its latest release.",
+        "current_BR_2": "BR_2 of the forecast line in its latest release.",
+        "consensus_demand_qty": "Consensus demand quantity (engines) of this release for the delivery month. NULL when the source cell is empty or the line is missing from the release; NULL is not zero.",
+        "source_qty": "Quantity as reported in the source workbook (Menge); equals consensus_demand_qty.",
+        "previous_release_qty": "Quantity of the same forecast line and delivery month in the immediately preceding monthly release; NULL if that release has no value.",
+        "delta_vs_previous_release": "consensus_demand_qty minus previous_release_qty; NULL unless both are present.",
+        "delta_pct": "delta_vs_previous_release divided by previous_release_qty; NULL when the delta is NULL or the previous quantity is zero.",
+        "horizon_months": "Calendar months between snapshot_month and delivery_month (the lag, M-n); negative for past months.",
+        "in_lag_window": "True when horizon_months is between 0 and 5 (lags M-0 to M-5).",
+        "lag_count": "Number of lags 0 to 5 with a quantity for this forecast line and delivery month; 6 means all lags are available.",
+        "is_filled_row": "True for a row generated because the forecast line is missing from a release inside that release's delivery window.",
+        "source_qty_null": "True when the source workbook row exists but its quantity cell is empty.",
+        "negative_quantity": "True when the source quantity is negative; such rows are kept for review.",
+        "Kennzahl": "Source measure; always 'Consensus Demand (Customer)'.",
+        "Version": "Source version; always 'Monthly S&OP'.",
+        "Szenario": "Source scenario label of the release (adjusted scenario).",
+        "_source_file": "Source workbook file name of the release.",
+        "_source_modified": "SharePoint modification timestamp of the source workbook.",
+        "_ingested_at": "Timestamp the source workbook version was ingested into bronze; the latest ingestion per file is used.",
+        "source_corrected": "True when the source workbook was ingested more than once (corrected source version).",
+    },
+}
