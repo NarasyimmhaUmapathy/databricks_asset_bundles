@@ -7,13 +7,11 @@
 # MAGIC Each source row retains its descriptor columns through `Szenario`. Month
 # MAGIC columns are unpivoted into `Monat_Jahr` and `Menge`. Blank month cells are
 # MAGIC retained as null quantities, and explicit zeros are retained as zero.
-# MAGIC Processed workbooks are skipped on subsequent runs by source filename.
+# MAGIC Unchanged source versions are skipped; a changed file is appended as a correction.
 
 # COMMAND ----------
 
 import re
-import time
-import unicodedata
 from datetime import date
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlparse
@@ -21,6 +19,14 @@ from urllib.parse import unquote, urlparse
 import pandera.pyspark as pa
 from pyspark.sql import functions as F
 from pyspark.sql import types as T
+
+from scm.utilities.consensus_demand_helpers import (
+    SOURCE_FILE,
+    parse_month,
+    source_month,
+    source_version_changed,
+)
+from scm.utilities.excel_helpers import clean_header, unique_headers
 
 if TYPE_CHECKING:
     dbutils: Any
@@ -71,9 +77,7 @@ if (
         "folder_url must be a direct https://<tenant>.sharepoint.com/... folder path, "
         "not a SharePoint AllItems.aspx browser page"
     )
-folder_url = (
-    f"https://{parsed_folder_url.netloc}{parsed_folder_url.path.rstrip('/')}/"
-)
+folder_url = f"https://{parsed_folder_url.netloc}{parsed_folder_url.path.rstrip('/')}/"
 
 full_table = f"{catalog}.{schema}.{target_table}"
 volume_root = f"/Volumes/{catalog}/{schema}/{landing_volume}"
@@ -90,47 +94,6 @@ print(f"Landing directory: {landing_dir}")
 
 # COMMAND ----------
 
-MONTH_NUMBERS = {
-    "jan": 1,
-    "january": 1,
-    "januar": 1,
-    "feb": 2,
-    "february": 2,
-    "februar": 2,
-    "mar": 3,
-    "march": 3,
-    "maerz": 3,
-    "märz": 3,
-    "mrz": 3,
-    "apr": 4,
-    "april": 4,
-    "may": 5,
-    "mai": 5,
-    "jun": 6,
-    "june": 6,
-    "juni": 6,
-    "jul": 7,
-    "july": 7,
-    "juli": 7,
-    "aug": 8,
-    "august": 8,
-    "sep": 9,
-    "september": 9,
-    "oct": 10,
-    "okt": 10,
-    "october": 10,
-    "oktober": 10,
-    "nov": 11,
-    "november": 11,
-    "dec": 12,
-    "dez": 12,
-    "december": 12,
-    "dezember": 12,
-}
-MONTH_HEADER = re.compile(r"^([A-Za-zÄÖÜäöü]+)[ _-]+(\d{4})$")
-SOURCE_FILE = re.compile(
-    r"^Monthly_Consensus Demand_(.+?)_Adjusted Szenario\.xlsx$", re.IGNORECASE
-)
 EXPECTED_DESCRIPTOR_COLUMNS = [
     "Customer_Region",
     "Customer_Sub_Region",
@@ -166,57 +129,9 @@ OUTPUT_SCHEMA = pa.DataFrameSchema(
 )
 
 
-def clean_header(name: object) -> str:
-    """Normalize a source descriptor header for Delta."""
-    if not name:
-        return "col"
-    name = (
-        str(name)
-        .replace("\u20ac", "eur")
-        .replace("\u00df", "ss")
-        .replace("\u1e9e", "ss")
-    )
-    name = re.sub(r"(?i)^BR([12])$", r"BR_\1", name.strip())
-    name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
-    name = re.sub(r"[^a-zA-Z0-9]+", "_", name).strip("_")
-    return name or "col"
-
-
-def unique_headers(columns: list[str]) -> list[str]:
-    """Clean headers and suffix duplicates (_2, _3, ...)."""
-    seen, result = set(), []
-    for column in columns:
-        base = clean_header(column)
-        candidate, suffix = base, 1
-        while candidate.lower() in seen:
-            suffix += 1
-            candidate = f"{base}_{suffix}"
-        seen.add(candidate.lower())
-        result.append(candidate)
-    return result
-
-
 def try_decimal(column_name: str) -> Any:
     """Parse a decimal without failing the Spark query on malformed values."""
     return F.expr(f"try_cast(`{column_name}` AS DECIMAL(38, 10))")
-
-
-def parse_month(value: str, source: str) -> date:
-    """Parse a month header or filename period as the first day of that month."""
-    match = MONTH_HEADER.fullmatch(value.strip())
-    if not match:
-        raise ValueError(f"Invalid month/year {value!r} in {source}")
-    month_number = MONTH_NUMBERS.get(match.group(1).casefold())
-    if month_number is None:
-        raise ValueError(f"Unknown month name {match.group(1)!r} in {source}")
-    return date(int(match.group(2)), month_number, 1)
-
-
-def source_month(file_name: str) -> date:
-    match = SOURCE_FILE.fullmatch(file_name)
-    if not match:
-        raise ValueError(f"Unexpected monthly workbook name {file_name!r}")
-    return parse_month(match.group(1), file_name)
 
 
 def validate_output_schema(dataframe: Any, description: str) -> Any:
@@ -272,20 +187,33 @@ if not source_files:
     )
 source_files.sort(key=lambda item: (item["period"], item["name"]))
 
-already_processed = set()
+existing_source_modified = {}
 if spark.catalog.tableExists(full_table):
     existing = spark.table(full_table)
     validate_output_schema(existing.limit(0), f"existing table {full_table}")
-    already_processed = {
-        row["_source_file"]
-        for row in existing.select("_source_file").distinct().collect()
+    existing_source_modified = {
+        row["_source_file"]: row["_source_modified"]
+        for row in existing.groupBy("_source_file")
+        .agg(F.max_by("_source_modified", "_ingested_at").alias("_source_modified"))
+        .collect()
         if row["_source_file"]
     }
 
-pending_files = [item for item in source_files if item["name"] not in already_processed]
+pending_files = [
+    item
+    for item in source_files
+    if source_version_changed(
+        item["modified"], existing_source_modified.get(item["name"])
+    )
+]
 for item in source_files:
-    if item["name"] in already_processed:
-        print(f"Already processed; skipping: {item['name']}")
+    previous_modified = existing_source_modified.get(item["name"])
+    if not source_version_changed(item["modified"], previous_modified):
+        print(f"Unchanged source version; skipping: {item['name']}")
+    elif previous_modified is not None:
+        print(
+            f"Corrected source detected; appending replacement version: {item['name']}"
+        )
 
 if not pending_files:
     dbutils.notebook.exit("NO_NEW_FILES: all matching workbooks were processed")
@@ -331,7 +259,7 @@ for item in pending_files:
     scenario_indices = [
         index
         for index, header in enumerate(source_headers)
-        if clean_header(header).casefold() == "szenario"
+        if clean_header(header, normalize_br_columns=True).casefold() == "szenario"
     ]
     if len(scenario_indices) != 1:
         raise ValueError(
@@ -343,7 +271,8 @@ for item in pending_files:
         raise ValueError(f"No descriptor columns found before Szenario in {file_name}")
     descriptor_indices = range(scenario_index + 1)
     descriptor_names = unique_headers(
-        [source_headers[index] for index in descriptor_indices]
+        [source_headers[index] for index in descriptor_indices],
+        normalize_br_columns=True,
     )
     if descriptor_names != EXPECTED_DESCRIPTOR_COLUMNS:
         raise ValueError(
@@ -376,9 +305,7 @@ for item in pending_files:
     temporary_columns = [f"_source_col_{index}" for index in range(len(source_headers))]
     renamed_df = source_df.toDF(*temporary_columns)
 
-    relevant_indices = list(descriptor_indices) + [
-        index for index, _ in month_columns
-    ]
+    relevant_indices = list(descriptor_indices) + [index for index, _ in month_columns]
     excel_error_cells = []
     for index in relevant_indices:
         column_name = temporary_columns[index]

@@ -11,8 +11,13 @@ Temporary: move into `de-datafactory-scm` once it works (see the `repo_changes_f
 fest_plan_bundle/
   databricks.yml                   bundle name, variables, dev target (dev workspace, run_as SP)
   resources/fest_plan_job.yml      serverless job: Bronze ingestion -> Gold load
+  resources/max_kapa_rote_ampeln_job.yml staged snapshot ingestion job
   src/ingest_sharepoint_excel.py   notebook (source format): change check -> download to volume -> load table
+  src/ingest_max_kapa_rote_ampeln.py notebook: validate staged workbooks and append long-form snapshots
+  scripts/stage_max_kapa_rote_ampeln.ps1 upload synced workbooks from Windows to a UC Volume
   src/load_fest_plan_gold.py       notebook (source format): validate types -> overwrite Gold table
+  src/scm/utilities/excel_helpers.py shared SharePoint/Excel helpers and header normalization
+  src/scm/utilities/max_kapa_helpers.py Max Kapa filename and forecast-period parsing
 ```
 No wheel, no private package feed, no config.py/yaml.
 
@@ -73,21 +78,116 @@ columns through `Szenario`, unpivots the forecast-month columns to `Monat_Jahr`
 (first day of month) and `Menge` (decimal), and retains zero and blank quantity
 cells. The original workbook files are copied to the landing volume.
 
-Workbooks are processed in filename month/year order. `_source_file` is used to
-skip files already loaded, so rerunning does not append a workbook twice. The
-Delta table does not guarantee row order; consumers should sort by `Monat_Jahr`
-(and, when comparing snapshots, `Szenario` or `_source_file`).
+The Gold task writes the canonical long-form monthly-vintage table to
+`scm_dev.gold_schema.monthly_consensus_demand`. Its grain is one row per
+snapshot month, delivery month, and all 13 business dimensions from Bronze:
+customer region/sub-region/group/ID, location, production line, product family,
+engine type, EKZ, product ID, business unit, BR_1, and BR_2. Delivery and
+snapshot dates are normalized to the first of each month. `horizon_months` is
+the signed calendar-month difference; negative horizons are retained.
+
+Gold filters `Kennzahl = "Consensus Demand (Customer)"` and
+`Version = "Monthly S&OP"`. The live Bronze values show month-specific
+`Szenario` labels ending in either `Adjusted Szenario` or the observed typo
+`Adjuested Szenario`; both verified variants are accepted. `Szenario` is not
+used to derive the release month. Instead, the parser validates filenames of
+the form `Monthly_Consensus Demand_<month year>_Adjusted Szenario.xlsx` and
+uses the month/year in the filename. The filename is retained as `_source_file`.
+Observed examples include `Demand April 2026 - Adjusted Szenario`,
+`Demand November 2026 - Adjuested Szenario`, and
+`Demand Septmber 2026 - Adjuested Szenario`.
+
+The loaded Bronze table was independently checked: it contains 14 consecutive
+release files from October 2025 through November 2026, with no gaps. The
+authoritative filter returned 4,382,078 rows, including 2,827,744 null
+quantities and 1,229,383 explicit zero quantities; no duplicate target keys
+were found. The Gold task warns on snapshot coverage gaps and duplicate release
+months, fails on invalid months, non-numeric quantities, or duplicate target
+keys, and reconciles row counts, sums, nulls, and zeros before publishing.
+Negative quantities are retained, flagged in `negative_quantity`, and logged
+for review.
+
+An unchanged filename and `_source_modified` timestamp is skipped. When the
+same filename has a changed source modification timestamp, Bronze appends the
+corrected source version rather than treating it as a new release. Gold selects
+the latest `_ingested_at` version for each filename, flags releases with
+multiple ingestions in `source_corrected`, and overwrites the Gold table on
+every run, so reruns do not duplicate release rows. Source file, source
+modification time, and ingestion timestamp are retained; the current Bronze
+table does not contain a source checksum. A content change that leaves the
+SharePoint modification timestamp unchanged cannot be detected by the current
+ingest check.
+
+`previous_release_qty` is the prior monthly release for the same delivery month
+and all business dimensions. If that row is missing, or either quantity is
+unknown, the previous quantity and deltas are left null. Missing business-key
+rows are not generated or imputed: a reported null stays unknown and zero
+remains a real quantity. `delta_pct` is also null when the previous quantity is
+zero.
+
+Sample from the loaded data for one business key and January 2027 delivery:
+
+| snapshot_month | delivery_month | horizon_months | consensus_demand_qty | previous_release_qty | delta_vs_previous_release |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 2026-01-01 | 2027-01-01 | 12 | 26 | null | null |
+| 2026-02-01 | 2027-01-01 | 11 | 36 | 26 | 10 |
+| 2026-10-01 | 2027-01-01 | 3 | 26 | 26 | 0 |
+| 2026-11-01 | 2027-01-01 | 2 | 26 | 26 | 0 |
+
 The job pins Pandera in its serverless environment and validates the expected
 descriptor/output schema before each append. Local Pandera installation is only
-needed for tests executed outside Databricks.
-Only named descriptor and month columns are validated and included; trailing
-columns without headers are ignored.
+needed for tests executed outside Databricks. Only named descriptor and month
+columns are validated and included; trailing columns without headers are
+ignored.
 
 After review, validate and deploy only this job, then run it once:
 ```
 databricks bundle validate -t dev --profile dev
 databricks bundle deploy -t dev --select consensus_demand_ingest --profile dev
 databricks bundle run -t dev consensus_demand_ingest --profile dev
+```
+
+## Max Kapa Rote Ampeln snapshots
+Because the UC SharePoint connection does not yet have access to this project
+folder, stage the OneDrive-synced workbooks from your PC before running the
+Databricks ingestion job. The uploader copies matching `DD.MM.YYYY.xlsx` files
+into the Gold-schema staging Volume:
+`/Volumes/scm_dev/gold_schema/max_rote_ampeln_kapa/landing_zone/daily/sharepoint/max_rote_ampeln_kapa/`.
+
+```powershell
+.\scripts\stage_max_kapa_rote_ampeln.ps1
+```
+
+The uploader uses the `scm_dev` CLI profile and the default local OneDrive path;
+both can be overridden with `-SourceFolder` and `-Profile`. It stages into
+`/Volumes/scm_dev/gold_schema/max_rote_ampeln_kapa/landing_zone/daily/sharepoint/max_rote_ampeln_kapa/`.
+The CLI identity needs `WRITE VOLUME` on
+`scm_dev.gold_schema.max_rote_ampeln_kapa`. The bundle job's run-as identity is
+separate from the local CLI identity. The Databricks task reads only the
+`Sheet1` worksheet from staged workbooks, retains `BKM - KZ` and all following
+non-month columns before the forecast months, ignores columns after the final
+`MM.YYYY` header, and appends to
+`scm_dev.bronze_schema.max_kapa_rote_ampeln`. The filename date is `snapshot_date`;
+the variable `MM.YYYY` columns are reshaped into `forecast_month` and
+`forecast_value`. Source rows are retained, including null forecast values.
+Optional descriptor columns missing from an individual snapshot are null in
+those rows; source descriptor values are stored as strings.
+Staged originals are retained in the Volume; the notebook also archives each
+new workbook under a date-stamped landing directory. `_staged_modified` records
+the Volume copy's modification time, not the SharePoint source modification time.
+
+The first ingestion run backfills every valid staged snapshot. Unchanged
+snapshots are skipped on later runs. The table stores a SHA-256 per source
+workbook; a changed file for an already-ingested snapshot date fails the job and
+triggers its failure notification rather than overwriting or appending corrected
+data. Formula-derived values and numeric/date fields are validated before each
+file is appended.
+
+Validate, deploy, and manually run only this job after staging the files:
+```
+databricks bundle validate -t dev --profile scm_dev
+databricks bundle deploy -t dev --select max_kapa_rote_ampeln_ingest --profile scm_dev
+databricks bundle run -t dev max_kapa_rote_ampeln_ingest --profile scm_dev
 ```
 
 ## Expected result (file as of 18.11.2026)

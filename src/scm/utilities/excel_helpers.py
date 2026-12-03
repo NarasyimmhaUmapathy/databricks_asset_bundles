@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from urllib.parse import parse_qs, unquote, urlparse
 
 
@@ -48,7 +49,7 @@ def parse_excel_column_selection(
         raise ValueError("source_column_count cannot be negative")
 
     if selection.strip():
-        indexes = []
+        indexes: list[int] = []
         for token in selection.split(","):
             match = re.fullmatch(r"\s*([A-Za-z]+)(?:\s*:\s*([A-Za-z]+))?\s*", token)
             if not match:
@@ -84,3 +85,36 @@ def _excel_column_number(label: str) -> int:
     for character in label.upper():
         number = number * 26 + ord(character) - ord("A") + 1
     return number
+
+
+def clean_header(name: object, *, normalize_br_columns: bool = False) -> str:
+    """Normalize a source column header for Delta."""
+    if not name:
+        return "col"
+    name = (
+        str(name)
+        .replace("\u20ac", "eur")
+        .replace("\u00df", "ss")
+        .replace("\u1e9e", "ss")
+    )
+    if normalize_br_columns:
+        name = re.sub(r"(?i)^BR([12])$", r"BR_\1", name.strip())
+    name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+    name = re.sub(r"[^a-zA-Z0-9]+", "_", name).strip("_")
+    return name or "col"
+
+
+def unique_headers(
+    columns: list[str], *, normalize_br_columns: bool = False
+) -> list[str]:
+    """Clean headers and suffix duplicates (_2, _3, ...)."""
+    seen, result = set(), []
+    for column in columns:
+        base = clean_header(column, normalize_br_columns=normalize_br_columns)
+        candidate, suffix = base, 1
+        while candidate.lower() in seen:
+            suffix += 1
+            candidate = f"{base}_{suffix}"
+        seen.add(candidate.lower())
+        result.append(candidate)
+    return result

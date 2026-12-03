@@ -13,13 +13,13 @@
 
 import re
 import time
-import unicodedata
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
-from sharepoint_excel_helpers import (
+from scm.utilities.excel_helpers import (
     parse_excel_column_selection,
     parse_sharepoint_file_url,
+    unique_headers,
 )
 from pyspark.sql import functions as F
 
@@ -145,37 +145,6 @@ print(f"Saved {len(raw)} bytes to {landing_file}")
 dbutils.jobs.taskValues.set(key="landing_file", value=landing_file)
 
 # COMMAND ----------
-
-
-def clean_header(name: object) -> str:
-    """Normalize a column header for Delta."""
-    if not name:
-        return "col"
-    name = (
-        str(name)
-        .replace("\u20ac", "eur")
-        .replace("\u00df", "ss")
-        .replace("\u1e9e", "ss")
-    )
-    name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
-    name = re.sub(r"[^a-zA-Z0-9]+", "_", name).strip("_")
-    return name or "col"
-
-
-def unique_headers(columns: list[str]) -> list[str]:
-    """Clean headers and suffix duplicates (_2, _3, ...)."""
-    seen, result = set(), []
-    for c in columns:
-        base = clean_header(c)
-        candidate, i = base, 1
-        while candidate.lower() in seen:
-            i += 1
-            candidate = f"{base}_{i}"
-        seen.add(candidate.lower())
-        result.append(candidate)
-    return result
-
-
 reader = (
     spark.read.format("excel")
     .option("headerRows", header_rows)

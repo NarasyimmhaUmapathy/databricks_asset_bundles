@@ -1,8 +1,10 @@
 import unittest
 
-from src.sharepoint_excel_helpers import (
+from src.scm.utilities.excel_helpers import (
+    clean_header,
     parse_excel_column_selection,
     parse_sharepoint_file_url,
+    unique_headers,
 )
 
 
@@ -73,6 +75,21 @@ class ParseSharePointFileUrlTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "sharing link"):
             parse_sharepoint_file_url(url)
+
+
+class HeaderNormalizationTests(unittest.TestCase):
+    def test_normalizes_accents_and_special_characters(self):
+        self.assertEqual(clean_header("Übersicht € ß"), "Ubersicht_eur_ss")
+
+    def test_suffixes_duplicate_normalized_headers(self):
+        self.assertEqual(
+            unique_headers(["Order Type", "Order-Type", "Order Type"]),
+            ["Order_Type", "Order_Type_2", "Order_Type_3"],
+        )
+
+    def test_br_column_normalization_is_opt_in(self):
+        self.assertEqual(clean_header("BR1"), "BR1")
+        self.assertEqual(clean_header("BR1", normalize_br_columns=True), "BR_1")
 
 
 if __name__ == "__main__":

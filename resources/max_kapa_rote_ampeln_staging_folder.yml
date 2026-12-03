@@ -1,0 +1,15 @@
+resources:
+  jobs:
+    max_kapa_rote_ampeln_staging_folder:
+      name: "[max_kapa_rote_ampeln] Create staging folder"
+      max_concurrent_runs: 1
+      tasks:
+        - task_key: create_staging_folder
+          environment_key: default
+          timeout_seconds: 300
+          notebook_task:
+            notebook_path: ../src/create_max_kapa_rote_ampeln_staging_folder.py
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"

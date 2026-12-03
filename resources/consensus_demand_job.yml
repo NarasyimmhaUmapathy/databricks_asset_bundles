@@ -3,10 +3,10 @@ resources:
     consensus_demand_ingest:
       name: "[fest_plan] Monthly Consensus Demand ingest"
       max_concurrent_runs: 1
-      schedule:
-        pause_status: UNPAUSED
-        quartz_cron_expression: "0 0 9 ? * MON"
-        timezone_id: "Europe/Berlin"
+      #schedule:
+       # pause_status: UNPAUSED
+        #quartz_cron_expression: "0 0 9 ? * MON"
+        #timezone_id: "Europe/Berlin"
       tags:
         project: consensus_demand
         layer: bronze
@@ -38,6 +38,22 @@ resources:
           min_retry_interval_millis: 60000
           notebook_task:
             notebook_path: ../src/ingest_consensus_demand_folder.py
+        - task_key: load_consensus_demand_gold
+          depends_on:
+            - task_key: ingest_monthly_workbooks
+          environment_key: default
+          timeout_seconds: 3600
+          max_retries: 1
+          min_retry_interval_millis: 60000
+          notebook_task:
+            notebook_path: ../src/load_consensus_demand_gold.py
+            base_parameters:
+              source_catalog: ${var.catalog}
+              source_schema: ${var.schema}
+              source_table: monthly_consensus_demand_test
+              target_catalog: ${var.catalog}
+              target_schema: gold_schema
+              target_table: monthly_consensus_demand
 
       environments:
         - environment_key: default

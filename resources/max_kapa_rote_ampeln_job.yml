@@ -1,0 +1,43 @@
+resources:
+  jobs:
+    max_kapa_rote_ampeln_ingest:
+      name: "[max_kapa_rote_ampeln] Weekly staged workbook ingest"
+      max_concurrent_runs: 1
+      schedule:
+        pause_status: UNPAUSED
+        quartz_cron_expression: "0 0 9 ? * MON"
+        timezone_id: "Europe/Berlin"
+      email_notifications:
+        on_failure:
+          - ${var.notification_email}
+      tags:
+        project: max_kapa_rote_ampeln
+        layer: bronze
+
+      parameters:
+        - name: catalog
+          default: scm_dev
+        - name: schema
+          default: bronze_schema
+        - name: landing_schema
+          default: gold_schema
+        - name: landing_volume
+          default: max_rote_ampeln_kapa
+        - name: target_table
+          default: max_kapa_rote_ampeln
+
+      tasks:
+        - task_key: ingest_snapshot_workbooks
+          environment_key: default
+          timeout_seconds: 3600
+          notebook_task:
+            notebook_path: ../src/ingest_max_kapa_rote_ampeln.py
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+
+      permissions:
+        - group_name: datafactory-dev-team
+          level: CAN_MANAGE
