@@ -38,6 +38,21 @@ class ConsensusDemandHelperTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             CONSENSUS_DEMAND_SCHEMA.month_numbers["jan"] = 12
 
+    def test_lag_key_is_a_subset_and_attributes_are_the_rest(self):
+        lag_key = CONSENSUS_DEMAND_SCHEMA.lag_key
+        attributes = CONSENSUS_DEMAND_SCHEMA.attribute_dimensions
+        self.assertTrue(set(lag_key) <= set(CONSENSUS_DEMAND_SCHEMA.business_dimensions))
+        self.assertEqual(
+            set(lag_key) | set(attributes),
+            set(CONSENSUS_DEMAND_SCHEMA.business_dimensions),
+        )
+        self.assertFalse(set(lag_key) & set(attributes))
+        # Region and customer group are restated between releases and must
+        # not be part of the release-to-release comparison key.
+        for column in ("Customer_Region", "Customer_Sub_Region", "Customer_Group"):
+            self.assertIn(column, attributes)
+        self.assertEqual(CONSENSUS_DEMAND_SCHEMA.max_lag_months, 5)
+
     def test_table_name_helper_registers_defaults_and_returns_full_names(self):
         dbutils = FakeDbutils()
 
