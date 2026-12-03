@@ -14,8 +14,16 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class ConsensusDemandSchema:
     business_dimensions: tuple[str, ...]
+    lag_key: tuple[str, ...]
     required_gold_columns: tuple[str, ...]
     month_numbers: Mapping[str, int]
+    max_lag_months: int
+
+    @property
+    def attribute_dimensions(self) -> tuple[str, ...]:
+        return tuple(
+            column for column in self.business_dimensions if column not in self.lag_key
+        )
 
 
 _business_dimensions = (
@@ -34,8 +42,21 @@ _business_dimensions = (
     "BR_2",
 )
 
+# Identity of a forecast line across releases. The remaining business
+# dimensions (customer region/group, product hierarchy) are descriptive
+# attributes that are restated between releases (e.g. the March 2026 region
+# reorganisation) and must not break the release-to-release comparison.
+_lag_key = (
+    "Customer_ID",
+    "Location_ID",
+    "Production_Line",
+    "Product_ID",
+)
+
 CONSENSUS_DEMAND_SCHEMA = ConsensusDemandSchema(
     business_dimensions=_business_dimensions,
+    lag_key=_lag_key,
+    max_lag_months=5,
     required_gold_columns=(
         *_business_dimensions,
         "Kennzahl",
@@ -415,11 +436,104 @@ def prepare_consensus_demand_gold(source: DataFrame, source_table: str) -> DataF
             f"Duplicate target key in {source_table}: {duplicate.asDict()!r}"
         )
 
-    w = Window.partitionBy(*(business_key + ["delivery_month"])).orderBy(
-        "snapshot_month"
+    lag_key = list(CONSENSUS_DEMAND_SCHEMA.lag_key)
+    attribute_columns = list(CONSENSUS_DEMAND_SCHEMA.attribute_dimensions)
+    lag_target_key = lag_key + ["snapshot_month", "delivery_month"]
+    lag_duplicate = (
+        base.groupBy(*lag_target_key)
+        .count()
+        .filter(F.col("count") > 1)
+        .limit(1)
+        .first()
     )
+    if lag_duplicate:
+        raise ValueError(
+            f"Duplicate lag key in {source_table}: {lag_duplicate.asDict()!r}"
+        )
+
+    # Each release plans a limited window of delivery months. Inside that window
+    # a forecast line missing from the release means zero demand; outside it the
+    # month was not planned yet, so no row is generated.
+    release_window = base.groupBy("snapshot_month").agg(
+        F.min("delivery_month").alias("_window_start"),
+        F.max("delivery_month").alias("_window_end"),
+        F.max("Kennzahl").alias("_release_kennzahl"),
+        F.max("Version").alias("_release_version"),
+        F.max("Szenario").alias("_release_szenario"),
+        F.max("_source_file").alias("_release_source_file"),
+        F.max("_source_modified").alias("_release_source_modified"),
+        F.max("_ingested_at").alias("_release_ingested_at"),
+        F.max(F.col("source_corrected").cast("int"))
+        .cast("boolean")
+        .alias("_release_source_corrected"),
+    )
+    line_months = base.select(*lag_key, "delivery_month").distinct()
+    grid = line_months.join(
+        F.broadcast(release_window),
+        (line_months["delivery_month"] >= release_window["_window_start"])
+        & (line_months["delivery_month"] <= release_window["_window_end"]),
+        "inner",
+    )
+
+    # Latest attribute values per forecast line, so lines can be grouped
+    # consistently across releases (e.g. by today's customer region).
+    latest_attributes = (
+        base.groupBy(*lag_key)
+        .agg(
+            F.max_by(
+                F.struct(*attribute_columns),
+                F.struct("snapshot_month", "delivery_month"),
+            ).alias("_latest")
+        )
+        .select(
+            *lag_key,
+            *[F.col(f"_latest.{column}").alias(f"current_{column}") for column in attribute_columns],
+        )
+    )
+
+    missing = (
+        grid.join(base.select(*lag_target_key), on=lag_target_key, how="left_anti")
+        .join(latest_attributes, on=lag_key, how="inner")
+        .select(
+            "snapshot_month",
+            "delivery_month",
+            *[
+                F.col(f"current_{column}").alias(column)
+                if column in attribute_columns
+                else F.col(column)
+                for column in business_key
+            ],
+            F.lit(None).cast(T.DecimalType(38, 10)).alias("consensus_demand_qty"),
+            F.lit(False).alias("negative_quantity"),
+            F.col("_release_kennzahl").alias("Kennzahl"),
+            F.col("_release_version").alias("Version"),
+            F.col("_release_szenario").alias("Szenario"),
+            F.col("_release_source_file").alias("_source_file"),
+            F.col("_release_source_modified").alias("_source_modified"),
+            F.col("_release_ingested_at").alias("_ingested_at"),
+            F.col("_release_source_corrected").alias("source_corrected"),
+            F.lit(True).alias("is_filled_row"),
+        )
+    )
+    lines = (
+        base.withColumn("is_filled_row", F.lit(False))
+        .unionByName(missing)
+        .withColumnRenamed("consensus_demand_qty", "source_qty")
+        .withColumn(
+            "source_qty_null",
+            F.col("source_qty").isNull() & ~F.col("is_filled_row"),
+        )
+        .withColumn(
+            "consensus_demand_qty",
+            F.coalesce(F.col("source_qty"), F.lit(0).cast(T.DecimalType(38, 10))),
+        )
+        .join(latest_attributes, on=lag_key, how="inner")
+    )
+
+    w = Window.partitionBy(*(lag_key + ["delivery_month"])).orderBy("snapshot_month")
+    max_lag = CONSENSUS_DEMAND_SCHEMA.max_lag_months
     gold = (
-        base.withColumn(
+        lines.withColumn(
             "_previous_snapshot_month",
             F.lag("snapshot_month", 1).over(w),
         )
@@ -427,22 +541,17 @@ def prepare_consensus_demand_gold(source: DataFrame, source_table: str) -> DataF
         .withColumn(
             "previous_release_qty",
             F.when(
-                F.col("consensus_demand_qty").isNotNull()
-                & F.col("_previous_quantity").isNotNull()
-                & (
-                    F.months_between("snapshot_month", "_previous_snapshot_month").cast(
-                        "int"
-                    )
-                    == 1
-                ),
+                F.months_between("snapshot_month", "_previous_snapshot_month").cast(
+                    "int"
+                )
+                == 1,
                 F.col("_previous_quantity"),
             ).cast(T.DecimalType(38, 10)),
         )
         .withColumn(
             "delta_vs_previous_release",
             F.when(
-                F.col("consensus_demand_qty").isNotNull()
-                & F.col("previous_release_qty").isNotNull(),
+                F.col("previous_release_qty").isNotNull(),
                 F.col("consensus_demand_qty") - F.col("previous_release_qty"),
             ),
         )
@@ -458,21 +567,50 @@ def prepare_consensus_demand_gold(source: DataFrame, source_table: str) -> DataF
             "horizon_months",
             F.months_between("delivery_month", "snapshot_month").cast("int"),
         )
-        .drop("_previous_snapshot_month", "_previous_quantity")
+        .withColumn(
+            "in_lag_window",
+            F.col("horizon_months").between(0, max_lag),
+        )
+        .select(
+            "snapshot_month",
+            "delivery_month",
+            *business_key,
+            *[f"current_{column}" for column in attribute_columns],
+            "consensus_demand_qty",
+            "source_qty",
+            "previous_release_qty",
+            "delta_vs_previous_release",
+            "delta_pct",
+            "horizon_months",
+            "in_lag_window",
+            "is_filled_row",
+            "source_qty_null",
+            "negative_quantity",
+            "Kennzahl",
+            "Version",
+            "Szenario",
+            "_source_file",
+            "_source_modified",
+            "_ingested_at",
+            "source_corrected",
+        )
     )
 
     invalid_delta = (
         gold.filter(
             (
-                F.col("consensus_demand_qty").isNull()
-                | F.col("previous_release_qty").isNull()
+                F.col("previous_release_qty").isNull()
+                & (
+                    F.col("delta_vs_previous_release").isNotNull()
+                    | F.col("delta_pct").isNotNull()
+                )
             )
-            & (
+            | (
                 F.col("previous_release_qty").isNotNull()
-                | F.col("delta_vs_previous_release").isNotNull()
-                | F.col("delta_pct").isNotNull()
+                & F.col("delta_vs_previous_release").isNull()
             )
             | ((F.col("previous_release_qty") == 0) & F.col("delta_pct").isNotNull())
+            | F.col("consensus_demand_qty").isNull()
         )
         .limit(1)
         .first()
@@ -493,5 +631,22 @@ def prepare_consensus_demand_gold(source: DataFrame, source_table: str) -> DataF
     if invalid_horizon:
         raise ValueError(f"Invalid horizon_months in {source_table}")
 
-    _check_quantity_reconciliation(base, gold, source_table)
+    gold_duplicate = (
+        gold.groupBy(*lag_target_key)
+        .count()
+        .filter(F.col("count") > 1)
+        .limit(1)
+        .first()
+    )
+    if gold_duplicate:
+        raise ValueError(
+            f"Duplicate lag key after gap filling in {source_table}: "
+            f"{gold_duplicate.asDict()!r}"
+        )
+
+    # Observed rows must still reconcile 1:1 with the source quantities.
+    observed = gold.filter(~F.col("is_filled_row")).withColumn(
+        "consensus_demand_qty", F.col("source_qty")
+    )
+    _check_quantity_reconciliation(base, observed, source_table)
     return gold
