@@ -129,7 +129,8 @@ def validate_and_prepare_fest_plan_gold(
         )
         .first()
     )
-    if validation["_row_count"] == 0:
+    # A global aggregate always returns one row; the check narrows Row | None for mypy.
+    if validation is None or validation["_row_count"] == 0:
         raise RuntimeError(
             f"Bronze table {source_table} is empty; Gold was not replaced"
         )

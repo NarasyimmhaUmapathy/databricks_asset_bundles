@@ -5,3 +5,4 @@
 "src/create_max_kapa_rote_ampeln_staging_folder.py" = ["F821"]
 "src/load_fest_plan_gold.py" = ["F821"]
 "src/load_consensus_demand_gold.py" = ["F821"]
+"src/load_consensus_demand_lag_accuracy.ipynb" = ["F821"]
