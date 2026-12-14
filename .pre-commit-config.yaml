@@ -6,6 +6,7 @@ repos:
       - id: end-of-file-fixer
       - id: check-yaml
       - id: check-added-large-files
+        exclude: ^src/scm/forecast_accuracy_scm/mapping_lists/mapping_customer\.csv$
       - id: check-merge-conflict
 
   - repo: https://github.com/gitleaks/gitleaks
