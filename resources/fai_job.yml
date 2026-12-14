@@ -1,0 +1,30 @@
+resources:
+  jobs:
+    fai_local_test:
+      name: "[fai] Forecast Accuracy Index local test"
+      max_concurrent_runs: 1
+      tags:
+        project: fai
+        purpose: local_test
+
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+        - name: gold_schema
+          default: gold_schema
+
+      tasks:
+        - task_key: run_fai_pipeline
+          environment_key: default
+          timeout_seconds: 3600
+          notebook_task:
+            notebook_path: ../src/run_fai_pipeline.py
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+
+      permissions:
+        - group_name: datafactory-dev-team
+          level: CAN_MANAGE

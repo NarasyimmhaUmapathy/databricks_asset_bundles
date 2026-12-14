@@ -6,3 +6,5 @@
 "src/load_fest_plan_gold.py" = ["F821"]
 "src/load_consensus_demand_gold.py" = ["F821"]
 "src/load_consensus_demand_lag_accuracy.ipynb" = ["F821"]
+"src/run_fai_pipeline.py" = ["F821"]
+"src/fai_hardcopy_comparison.py" = ["F821"]
