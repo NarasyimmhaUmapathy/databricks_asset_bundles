@@ -12,7 +12,12 @@ MAPPING_TABLES = {
 
 FAI_GRAIN = "calendar_month_date, company_code_key, reference_customer, klu_key"
 
-FAI_ATTRIBUTES = """
+# '#' and 'Not assigned' are no business unit. RSP rows carry 'Not assigned', so plan-only lines
+# must fall back to the KLU's business unit from actuals instead of keeping that label.
+VALID_BUSINESS_UNIT = "business_unit IS NOT NULL AND business_unit NOT IN ('#', 'Not assigned')"
+DOMINANT_BUSINESS_UNIT = "MAX_BY(business_unit, STRUCT(COALESCE(ABS(engines_qty_sold), 0) AS qty, business_unit))"
+
+FAI_ATTRIBUTES = f"""
          MAX(calendar_year_month_label) AS calendar_year_month_label,
          MAX(company_code) AS company_code,
          MAX_BY(customer_name, customer_key = reference_customer) AS customer_name,
@@ -20,8 +25,8 @@ FAI_ATTRIBUTES = """
          MAX(engine_type_ekz_key) AS engine_type_ekz_key,
          MAX(engine_type_ekz_name) AS engine_type_ekz_name,
          MAX(klu) AS klu,
-         MAX_BY(business_unit, STRUCT(COALESCE(ABS(engines_qty_sold), 0) AS qty, business_unit))
-         FILTER (WHERE business_unit IS NOT NULL AND business_unit != '#') AS business_unit,"""
+         {DOMINANT_BUSINESS_UNIT}
+         FILTER (WHERE {VALID_BUSINESS_UNIT}) AS business_unit,"""
 
 
 def _mapping_csv_path(csv_name: str) -> str:
@@ -137,15 +142,15 @@ def _build_fai_klu_base(spark, config, logger):
              SUM(CASE WHEN months_between(calendar_month_date, planning_month_date) = 4 THEN engines_qty_sold END) AS plan_lag4
       FROM source
       WHERE value_type = 'RSP (into market)' AND planning_month_date IS NOT NULL
+        AND months_between(calendar_month_date, planning_month_date) BETWEEN 0 AND 4
       GROUP BY {FAI_GRAIN}
     ),
 
     klu_bu AS (
-      SELECT klu_key, MAX(business_unit) AS business_unit
+      SELECT klu_key, {DOMINANT_BUSINESS_UNIT} AS business_unit
       FROM source
       WHERE value_type = 'Actual'
-        AND business_unit IS NOT NULL
-        AND business_unit != '#'
+        AND {VALID_BUSINESS_UNIT}
       GROUP BY klu_key
     ),
 
@@ -165,7 +170,7 @@ def _build_fai_klu_base(spark, config, logger):
           AS engine_type_ekz_name,
         COALESCE(i.klu_key, r.klu_key) AS klu_key,
         COALESCE(i.klu, r.klu) AS klu,
-        COALESCE(i.business_unit, r.business_unit, b.business_unit) AS business_unit,
+        COALESCE(i.business_unit, r.business_unit, b.business_unit, 'Not assigned') AS business_unit,
         COALESCE(i.actual_qty, 0) AS actual_qty,
         r.plan_lag0, r.plan_lag1, r.plan_lag2, r.plan_lag3, r.plan_lag4
       FROM ist i

@@ -60,3 +60,32 @@ class TestBuildFaiKluBase:
         assert "MAX(NULLIF(customer_alternativ, '#'))" in statement
         assert "GROUP BY kunde" in statement
         assert "SELECT DISTINCT kunde" not in statement
+
+    def test_unassigned_plan_business_unit_falls_back_to_klu_business_unit(self, mocker):
+        spark = mocker.MagicMock()
+        _build_fai_klu_base(
+            spark,
+            {"catalog-name": "catalog", "gold-schema-name": "schema"},
+            mocker.MagicMock(),
+        )
+
+        statement = spark.sql.call_args.args[0]
+        # ist, rsp and klu_bu all ignore '#' and 'Not assigned' when picking the business unit
+        assert statement.count("business_unit NOT IN ('#', 'Not assigned')") == 3
+        assert "business_unit != '#'" not in statement
+        assert "MAX(business_unit)" not in statement
+        assert (
+            "COALESCE(i.business_unit, r.business_unit, b.business_unit, 'Not assigned') AS business_unit"
+            in statement
+        )
+
+    def test_keeps_only_plan_lags_zero_to_four(self, mocker):
+        spark = mocker.MagicMock()
+        _build_fai_klu_base(
+            spark,
+            {"catalog-name": "catalog", "gold-schema-name": "schema"},
+            mocker.MagicMock(),
+        )
+
+        statement = spark.sql.call_args.args[0]
+        assert "months_between(calendar_month_date, planning_month_date) BETWEEN 0 AND 4" in statement
