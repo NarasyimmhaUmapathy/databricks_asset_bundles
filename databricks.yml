@@ -30,6 +30,9 @@ targets:
     default: true
     workspace:
       host: https://adb-7405615345622407.7.azuredatabricks.net
+      # Copy files into the bundle folder (like a PC deploy) instead of linking to the workspace
+      # Git folder, which the run_as service principal cannot read.
+      sync_mode: overwrite
     variables:
       run_as_sp:
         lookup:
